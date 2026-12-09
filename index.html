@@ -1,120 +1,510 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lector de códigos</title>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 16px; background: #101827; color: #fff; font-family: Arial, sans-serif; }
-    main { max-width: 540px; margin: 0 auto; }
-    h1 { font-size: 22px; margin: 6px 0; }
-    p { color: #cad5e4; font-size: 14px; line-height: 1.45; }
-    #reader { background: #000; border-radius: 14px; overflow: hidden; margin: 16px 0; }
-    button { width: 100%; border: 0; border-radius: 10px; padding: 14px; font-size: 16px; font-weight: bold; margin: 7px 0; background: #2e80d5; color: white; }
-    button.secondary { background: #334155; }
-    button:disabled { opacity: .5; }
-    #estado { min-height: 45px; padding: 12px; background: #263449; border-radius: 10px; font-size: 14px; line-height: 1.4; }
-    label { display: block; margin: 18px 0 6px; font-size: 14px; }
-    input { width: 100%; padding: 12px; border-radius: 9px; border: 1px solid #65748b; font-size: 17px; }
-    .nota { font-size: 12px; color: #9eacc0; }
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>POS & Inventario | Sistema Comercial</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="app.js" defer></script>
 </head>
 <body>
-  <main>
-    <h1>Escáner de códigos de barras</h1>
-    <p>Apunta la cámara trasera al código. Al detectarlo, se enviará a la aplicación de inventario.</p>
-    <div id="reader"></div>
-    <button id="btnIniciar" onclick="iniciarCamara()">Iniciar cámara</button>
-    <button id="btnDetener" class="secondary" onclick="detenerCamara()" disabled>Detener cámara</button>
-    <div id="estado">Pulsa “Iniciar cámara” y acepta el permiso de cámara del navegador.</div>
+  <!-- PANTALLA DE LOGIN -->
+  <section id="login-view" class="login-wrapper">
+    <div class="card login-card">
+      <div class="brand-header">
+        <h1>POS &amp; Inventario</h1>
+        <p class="muted">Acceso al sistema de facturación y control</p>
+      </div>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-user">Usuario o PIN</label>
+          <input id="login-user" type="text" autocomplete="username" placeholder="Ej. admin" required />
+        </div>
+        <div class="form-group">
+          <label for="login-pass">Clave de acceso</label>
+          <input id="login-pass" type="password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <button id="login-btn" type="submit" class="btn btn-primary btn-block">Ingresar</button>
+        <p id="login-error" class="error-text hidden"></p>
+      </form>
+    </div>
+  </section>
 
-    <label for="codigoManual">¿No se pudo leer?</label>
-    <input id="codigoManual" type="text" inputmode="numeric" placeholder="Escribe el código manualmente">
-    <button class="secondary" onclick="enviarCodigo(document.getElementById('codigoManual').value)">Enviar código manual</button>
-    <p class="nota">La cámara requiere HTTPS y permiso del navegador. Si el navegador pregunta, selecciona la cámara trasera.</p>
-  </main>
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-shell" class="hidden">
+    <header class="topbar no-print">
+      <div class="topbar-left">
+        <span class="logo-badge">POS</span>
+        <div>
+          <div class="rate-pill" id="header-rate">Tasa: -- Bs/USD</div>
+          <div class="user-meta" id="header-user">--</div>
+        </div>
+      </div>
+      <nav class="nav-tabs" id="main-nav">
+        <button class="nav-btn active" data-view="pos">Ventas (POS)</button>
+        <button class="nav-btn" data-view="inventory">Inventario</button>
+        <button class="nav-btn" data-view="credits">Clientes y Créditos</button>
+        <button class="nav-btn admin-only" data-view="reports">Reportes</button>
+        <button class="nav-btn admin-only" data-view="admin">Administración</button>
+      </nav>
+      <div class="topbar-actions">
+        <button id="refresh-btn" class="btn btn-outline btn-sm" title="Sincronizar con Google Sheets">Sincronizar</button>
+        <button id="logout-btn" class="btn btn-danger btn-sm">Salir</button>
+      </div>
+    </header>
 
-  <script>
-    let lector = null;
-    let camaraActiva = false;
-    let codigoEnviado = false;
+    <main class="container">
+      <!-- MÓDULO POS -->
+      <section id="view-pos" class="view-section">
+        <div class="pos-grid">
+          <div class="pos-left">
+            <div class="card">
+              <div class="card-header">
+                <h2>Agregar Artículos</h2>
+                <button id="pos-scan-btn" type="button" class="btn btn-secondary btn-sm">Escanear Cámara</button>
+              </div>
+              <div class="search-bar-row">
+                <input id="pos-sku-input" type="text" placeholder="Escanea código de barras o busca por SKU / descripción..." autocomplete="off" />
+                <button id="pos-add-sku-btn" type="button" class="btn btn-primary">Buscar / Agregar</button>
+              </div>
+              <div id="pos-search-results" class="dropdown-results hidden"></div>
+            </div>
 
-    function estado(texto) {
-      document.getElementById('estado').textContent = texto;
-    }
+            <div class="card">
+              <div class="card-header">
+                <h2>Carrito de Compra</h2>
+                <button id="pos-clear-cart-btn" type="button" class="btn btn-outline btn-sm">Vaciar</button>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Artículo</th>
+                      <th>Cant.</th>
+                      <th>P. Unit ($)</th>
+                      <th>Subtotal</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="cart-tbody">
+                    <tr><td colspan="5" class="muted center">Sin artículos en el carrito</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
 
-    async function iniciarCamara() {
-      if (camaraActiva) return;
-      if (typeof Html5Qrcode === 'undefined') {
-        estado('No se pudo cargar la librería del lector. Comprueba la conexión a Internet y recarga la página.');
-        return;
-      }
+          <div class="pos-right">
+            <div class="card">
+              <h2>Datos del Cliente</h2>
+              <p class="helper-note">En ventas de <strong>Contado</strong>, si dejas estos campos vacíos se asignará <strong>Cliente Genérico (00000000)</strong>.</p>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="pos-client-cedula">Cédula / RIF</label>
+                  <input id="pos-client-cedula" type="text" list="clients-datalist" placeholder="Ej. V12345678" />
+                  <datalist id="clients-datalist"></datalist>
+                </div>
+                <div class="form-group">
+                  <label for="pos-client-phone">Teléfono</label>
+                  <input id="pos-client-phone" type="text" placeholder="Ej. 04141234567" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="pos-client-name">Nombre / Razón Social</label>
+                <div class="inline-action">
+                  <input id="pos-client-name" type="text" placeholder="Nombre del cliente" />
+                  <button id="pos-quick-client-btn" type="button" class="btn btn-outline btn-sm" title="Guardar o actualizar cliente">+ Guardar</button>
+                </div>
+              </div>
+            </div>
 
-      codigoEnviado = false;
-      const formatos = [
-        Html5QrcodeSupportedFormats.EAN_13,
-        Html5QrcodeSupportedFormats.EAN_8,
-        Html5QrcodeSupportedFormats.UPC_A,
-        Html5QrcodeSupportedFormats.UPC_E,
-        Html5QrcodeSupportedFormats.CODE_128,
-        Html5QrcodeSupportedFormats.CODE_39,
-        Html5QrcodeSupportedFormats.ITF,
-        Html5QrcodeSupportedFormats.QR_CODE
-      ];
-      lector = new Html5Qrcode('reader', { formatsToSupport: formatos, verbose: false });
-      const opciones = {
-        fps: 12,
-        qrbox: function(ancho, alto) {
-          return { width: Math.min(320, Math.floor(ancho * 0.9)), height: Math.min(130, Math.floor(alto * 0.35)) };
-        },
-        aspectRatio: 1.777
-      };
+            <div class="card totals-card">
+              <div class="totals-row">
+                <span>Total USD:</span>
+                <strong id="pos-total-usd" class="big-usd">$0.00</strong>
+              </div>
+              <div class="totals-row">
+                <span>Total Bs:</span>
+                <strong id="pos-total-bs" class="big-bs">Bs 0.00</strong>
+              </div>
 
-      estado('Solicitando permiso de cámara…');
-      try {
-        await lector.start({ facingMode: 'environment' }, opciones,
-          function(textoLeido) { enviarCodigo(textoLeido); },
-          function() { /* Se ignoran los intentos de lectura sin resultado. */ }
-        );
-        camaraActiva = true;
-        document.getElementById('btnIniciar').disabled = true;
-        document.getElementById('btnDetener').disabled = false;
-        estado('Cámara activa. Centra el código de barras dentro del recuadro.');
-      } catch (error) {
-        estado('No se pudo abrir la cámara: ' + (error && error.message ? error.message : error) + '. Verifica los permisos y que la página esté abierta mediante HTTPS.');
-      }
-    }
+              <div class="form-group">
+                <label>Condición de Venta</label>
+                <div class="segmented">
+                  <label><input type="radio" name="sale-type" value="Contado" checked /> Contado</label>
+                  <label><input type="radio" name="sale-type" value="Credito" /> Crédito</label>
+                </div>
+              </div>
 
-    async function detenerCamara() {
-      if (lector && camaraActiva) {
-        try { await lector.stop(); } catch (e) { /* La cámara pudo haberse detenido ya. */ }
-        camaraActiva = false;
-      }
-      document.getElementById('btnIniciar').disabled = false;
-      document.getElementById('btnDetener').disabled = true;
-      estado('Cámara detenida.');
-    }
+              <div class="payments-box">
+                <div class="card-header">
+                  <h3>Formas de Pago</h3>
+                  <button id="pos-add-payment-btn" type="button" class="btn btn-outline btn-sm">+ Pago</button>
+                </div>
+                <div id="pos-payments-list"></div>
+                <div class="payment-summary">
+                  <span>Pagado: <strong id="pos-paid-usd">$0.00</strong></span>
+                  <span id="pos-balance-label">Restante: <strong id="pos-remaining-usd">$0.00</strong></span>
+                </div>
+              </div>
 
-    async function enviarCodigo(valor) {
-      const codigo = String(valor || '').trim();
-      if (!codigo || codigoEnviado) return;
-      codigoEnviado = true;
-      estado('Código leído: ' + codigo + '. Enviándolo a la aplicación…');
-      await detenerCamara();
+              <button id="pos-checkout-btn" type="button" class="btn btn-success btn-block btn-lg">Registrar Venta</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      if (window.opener && !window.opener.closed) {
-        // La aplicación principal valida el origen del mensaje antes de aceptarlo.
-        window.opener.postMessage({ type: 'BARCODE_SCANNED', code: codigo }, '*');
-        estado('Código enviado. Puedes volver a la pestaña del inventario.');
-        setTimeout(function() { window.close(); }, 700);
-      } else {
-        document.getElementById('codigoManual').value = codigo;
-        estado('No se encontró la ventana del inventario. Copia el código o vuelve a abrir el lector desde la aplicación.');
-        codigoEnviado = false;
-      }
-    }
-  </script>
+      <!-- MÓDULO INVENTARIO -->
+      <section id="view-inventory" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>Catálogo e Inventario</h2>
+            <div class="btn-group">
+              <button id="inv-scan-search-btn" type="button" class="btn btn-secondary btn-sm">Escanear Búsqueda</button>
+              <button id="inv-new-btn" type="button" class="btn btn-primary btn-sm admin-only">+ Nuevo Artículo</button>
+            </div>
+          </div>
+          <div class="search-bar-row">
+            <input id="inv-search-input" type="text" placeholder="Filtrar por código SKU o descripción..." />
+            <label class="checkbox-inline">
+              <input id="inv-low-stock-filter" type="checkbox" /> Solo stock bajo (&le; 5)
+            </label>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Descripción</th>
+                  <th>Stock</th>
+                  <th>Precio USD</th>
+                  <th>Precio Bs</th>
+                  <th class="admin-only">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="inv-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- MÓDULO CLIENTES Y CRÉDITOS -->
+      <section id="view-credits" class="view-section hidden">
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Registro de Clientes</h2>
+            </div>
+            <form id="client-form">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="cli-cedula">Cédula / RIF *</label>
+                  <input id="cli-cedula" type="text" required placeholder="V12345678" />
+                </div>
+                <div class="form-group">
+                  <label for="cli-phone">Teléfono</label>
+                  <input id="cli-phone" type="text" placeholder="04141234567" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="cli-name">Nombre completo *</label>
+                  <input id="cli-name" type="text" required placeholder="Nombre o empresa" />
+                </div>
+                <div class="form-group">
+                  <label for="cli-limit">Límite Crédito USD (0 = sin tope)</label>
+                  <input id="cli-limit" type="number" min="0" step="0.01" value="0" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Guardar Cliente</button>
+            </form>
+            <h3 class="mt-1">Clientes Registrados</h3>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Cédula/RIF</th>
+                    <th>Nombre</th>
+                    <th>Teléfono</th>
+                    <th>Saldo ($)</th>
+                  </tr>
+                </thead>
+                <tbody id="clients-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Cuentas por Cobrar (Créditos Pendientes)</h2>
+              <button id="credits-refresh-btn" type="button" class="btn btn-outline btn-sm">Actualizar</button>
+            </div>
+            <div class="search-bar-row">
+              <input id="credits-search-input" type="text" placeholder="Buscar por cédula, cliente o ID venta..." />
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID Venta / Fecha</th>
+                    <th>Cliente</th>
+                    <th>Total ($)</th>
+                    <th>Saldo ($)</th>
+                    <th>Estado</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="credits-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MÓDULO REPORTES (SOLO ADMINISTRADOR) -->
+      <section id="view-reports" class="view-section hidden">
+        <div class="card">
+          <div class="card-header no-print">
+            <h2>Módulo de Reportes Administrativos</h2>
+            <div class="btn-group">
+              <button id="rep-export-csv-btn" type="button" class="btn btn-secondary btn-sm">Exportar CSV</button>
+              <button id="rep-print-btn" type="button" class="btn btn-outline btn-sm">Imprimir</button>
+            </div>
+          </div>
+
+          <div class="report-controls no-print">
+            <select id="rep-type">
+              <option value="daily_summary">6. Resumen de venta diario</option>
+              <option value="by_day">1. Ventas por día</option>
+              <option value="by_payment">2. Ventas por forma de pago</option>
+              <option value="by_user">3. Ventas por usuario / facturador</option>
+              <option value="inventory_valuation">4. Inventario de mercancía y valoración</option>
+              <option value="credits">5. Cartera de ventas a crédito</option>
+            </select>
+            <div id="rep-date-range" class="inline-dates hidden">
+              <label>Desde <input id="rep-from" type="date" /></label>
+              <label>Hasta <input id="rep-to" type="date" /></label>
+            </div>
+            <div id="rep-single-date" class="inline-dates">
+              <label>Fecha <input id="rep-day" type="date" /></label>
+            </div>
+            <button id="rep-run-btn" type="button" class="btn btn-primary">Generar Reporte</button>
+          </div>
+
+          <div id="rep-output" class="mt-1">
+            <p class="muted">Seleccione un reporte y presione Generar Reporte.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- MÓDULO ADMINISTRACIÓN (SOLO ADMINISTRADOR) -->
+      <section id="view-admin" class="view-section hidden">
+        <div class="two-col-grid">
+          <div class="card">
+            <h2>Tasa de Cambio Activa (Bs / USD)</h2>
+            <form id="rate-form">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="rate-value">Nueva Tasa (Bs por 1 USD)</label>
+                  <input id="rate-value" type="number" step="0.01" min="0.01" required />
+                </div>
+                <div class="form-group">
+                  <label for="rate-note">Fuente / Nota</label>
+                  <input id="rate-note" type="text" placeholder="Ej. BCV / Paralelo" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Actualizar Tasa Vigente</button>
+            </form>
+            <h3 class="mt-1">Historial Reciente de Tasas</h3>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead><tr><th>Fecha</th><th>Tasa (Bs)</th><th>Nota</th><th>Usuario</th></tr></thead>
+                <tbody id="rates-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Formas de Pago</h2>
+            <form id="pm-form" class="inline-form">
+              <input id="pm-name" type="text" placeholder="Nombre (ej. Cashea)" required />
+              <select id="pm-currency">
+                <option value="Bs">Bs</option>
+                <option value="USD">USD</option>
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
+            </form>
+            <div class="table-responsive mt-1">
+              <table class="data-table">
+                <thead><tr><th>Método</th><th>Moneda</th><th>Estado</th><th>Acción</th></tr></thead>
+                <tbody id="pm-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-1">
+          <div class="card-header">
+            <h2>Gestión de Usuarios y Roles</h2>
+            <button id="user-new-btn" type="button" class="btn btn-primary btn-sm">+ Nuevo Usuario</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead><tr><th>Nombre</th><th>Usuario/PIN</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL ESCÁNER DE CÁMARA -->
+  <div id="scanner-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <div class="card-header">
+        <h3>Escáner de Código de Barras</h3>
+        <button id="scanner-close-btn" type="button" class="btn btn-danger btn-sm">Cerrar</button>
+      </div>
+      <div id="qr-reader" class="qr-reader-box"></div>
+      <p class="helper-note center">Apunta la cámara trasera al código de barras o QR con buena iluminación.</p>
+    </div>
+  </div>
+
+  <!-- MODAL ARTÍCULO DE INVENTARIO -->
+  <div id="product-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <div class="card-header">
+        <h3 id="prod-modal-title">Artículo de Inventario</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close" data-close="product-modal">X</button>
+      </div>
+      <form id="product-form">
+        <input id="prod-mode" type="hidden" value="create" />
+        <div class="form-group">
+          <label for="prod-sku">Código / SKU *</label>
+          <div class="inline-action">
+            <input id="prod-sku" type="text" required />
+            <button id="prod-scan-btn" type="button" class="btn btn-secondary btn-sm">Escanear</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="prod-desc">Descripción *</label>
+          <input id="prod-desc" type="text" required />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="prod-stock">Stock Actual *</label>
+            <input id="prod-stock" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="form-group">
+            <label for="prod-price">Precio USD *</label>
+            <input id="prod-price" type="number" step="0.01" min="0" required />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="prod-cost">Costo Ref. USD</label>
+            <input id="prod-cost" type="number" step="0.01" min="0" value="0" />
+          </div>
+          <div class="form-group">
+            <label>Equivalencia en Bs</label>
+            <div id="prod-bs-preview" class="readonly-box">Bs 0.00</div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar Artículo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL ABONO A CRÉDITO -->
+  <div id="abono-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <div class="card-header">
+        <h3>Detalle y Abono de Crédito</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close" data-close="abono-modal">X</button>
+      </div>
+      <div id="abono-sale-info" class="info-box"></div>
+      <form id="abono-form" class="mt-1">
+        <input id="abono-sale-id" type="hidden" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="abono-method">Forma de Pago</label>
+            <select id="abono-method" required></select>
+          </div>
+          <div class="form-group">
+            <label for="abono-currency">Moneda</label>
+            <select id="abono-currency">
+              <option value="USD">USD</option>
+              <option value="Bs">Bs</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="abono-amount">Monto en moneda seleccionada</label>
+            <input id="abono-amount" type="number" step="0.01" min="0.01" required />
+          </div>
+          <div class="form-group">
+            <label for="abono-ref">Referencia / Nota</label>
+            <input id="abono-ref" type="text" placeholder="Nro. referencia" />
+          </div>
+        </div>
+        <p id="abono-eq-preview" class="helper-note"></p>
+        <button type="submit" class="btn btn-success btn-block">Registrar Abono</button>
+      </form>
+      <h4 class="mt-1">Historial de Pagos / Abonos</h4>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead><tr><th>Fecha</th><th>Método</th><th>Monto</th><th>Eq. USD</th></tr></thead>
+          <tbody id="abono-history-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL USUARIO -->
+  <div id="user-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <div class="card-header">
+        <h3 id="user-modal-title">Usuario del Sistema</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close" data-close="user-modal">X</button>
+      </div>
+      <form id="user-form">
+        <input id="usr-id" type="hidden" />
+        <div class="form-group">
+          <label for="usr-name">Nombre completo *</label>
+          <input id="usr-name" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="usr-username">Usuario o PIN *</label>
+          <input id="usr-username" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="usr-pass">Clave (dejar vacío para mantener actual al editar)</label>
+          <input id="usr-pass" type="password" />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="usr-role">Rol</label>
+            <select id="usr-role">
+              <option value="Facturacion">Facturacion</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="usr-status">Estado</label>
+            <select id="usr-status">
+              <option value="Activo">Activo</option>
+              <option value="Inactivo">Inactivo</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar Usuario</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden no-print"></div>
 </body>
 </html>
