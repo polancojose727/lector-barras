@@ -4,7 +4,7 @@
  * ============================================================================
  * Reemplaza API_URL con la URL /exec de tu Web App de Google Apps Script.
  */
-const API_URL = 'https://script.google.com/macros/s/AKfycby8sgjX-CiFyS4RP2Sj4hbmJ9Xi0P_iE_mcxqN6XtajkHS8dyADmS8fOuUR7QGDwIHX5Q/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyfrIczKDfeN38VTs2rkn9xHYcNT31X3tAgXQWTN4rXvS8wzGWWUMOh_C5XwUy9pkZBpA/exec';
 
 const STORAGE_TOKEN_KEY = 'pos_session_token_v1';
 
